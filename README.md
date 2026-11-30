@@ -5,7 +5,8 @@ API REST de Saber Comer para gestionar fichas de pacientes, controles clínicos 
 ## Requisitos
 
 - Node.js 22.18 o superior (desarrollado con Node 24). El cliente de Prisma se genera en TypeScript y Node lo ejecuta directamente, sin compilar.
-- Una base de datos PostgreSQL. Si es la de Aiven, también hace falta su certificado CA.
+- Para desarrollo: Docker (Docker Desktop en Windows y macOS), que levanta un PostgreSQL local.
+- La base de Aiven es la de **producción**: no se usa para desarrollar ni para pruebas.
 
 ## Puesta en marcha (local)
 
@@ -15,29 +16,28 @@ API REST de Saber Comer para gestionar fichas de pacientes, controles clínicos 
    npm install
    ```
 
-2. Copia `.env.example` a `.env` y completa los valores (ver [Variables de entorno](#variables-de-entorno)).
+2. Copia `.env.example` a `.env` y completa los valores (ver [Variables de entorno](#variables-de-entorno)). Para desarrollar con la base de Docker:
 
-3. Coloca en `certs/` el certificado CA de Aiven (`ca.pem`) y el par de claves para firmar los tokens. La carpeta `certs/` está en `.gitignore` y nunca debe subirse al repositorio. Para generar las claves:
+   ```env
+   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sabercomer
+   DATABASE_CA_CERT=
+   ```
+
+3. Coloca en `certs/` el par de claves para firmar los tokens. La carpeta `certs/` está en `.gitignore` y nunca debe subirse al repositorio. Para generar las claves:
 
    ```bash
    node -e "const {generateKeyPairSync}=require('crypto');const fs=require('fs');const k=generateKeyPairSync('rsa',{modulusLength:2048,publicKeyEncoding:{type:'spki',format:'pem'},privateKeyEncoding:{type:'pkcs8',format:'pem'}});fs.writeFileSync('certs/jwt-private.pem',k.privateKey);fs.writeFileSync('certs/jwt-public.pem',k.publicKey)"
    ```
 
-4. Aplica las migraciones:
+4. Arranca PostgreSQL local, aplica las migraciones y carga los datos de prueba:
 
    ```bash
-   npm run db:migrate
+   npm run db:up        # arranca PostgreSQL en Docker y espera a que esté listo
+   npm run db:migrate   # aplica las migraciones
+   npm run db:seed      # opcional, ver Datos iniciales
    ```
 
-   Si cambias `prisma/schema.prisma`, crea una migración nueva con `npx prisma migrate dev --name <nombre>`. El cliente se regenera con `npx prisma generate`.
-
-5. Carga los datos iniciales (opcional, ver [Datos iniciales](#datos-iniciales)):
-
-   ```bash
-   npm run db:seed
-   ```
-
-6. Arranca el servidor:
+5. Arranca el servidor:
 
    ```bash
    npm run api     # desarrollo, se reinicia con cada cambio (nodemon)
@@ -45,6 +45,35 @@ API REST de Saber Comer para gestionar fichas de pacientes, controles clínicos 
    ```
 
    Por defecto escucha en `http://localhost:3010`.
+
+## Base de datos local (Docker)
+
+[`docker-compose.yml`](docker-compose.yml) define un PostgreSQL 18, la misma versión mayor que Aiven:
+- **Credenciales:** usuario y contraseña `postgres`, base `sabercomer`.
+- **Acceso:** solo desde tu equipo, porque el puerto se publica en `127.0.0.1`.
+- **Datos:** se guardan en el volumen `sabercomer-db-data` y sobreviven a `db:down`.
+
+| Comando | Qué hace |
+|---|---|
+| `npm run db:up` | Arranca la base en segundo plano y espera a que acepte conexiones. |
+| `npm run db:down` | Detiene la base. Los datos se conservan. |
+| `npm run db:logs` | Muestra los logs de PostgreSQL. |
+| `npm run db:migrate` | Aplica las migraciones pendientes. |
+| `npm run db:migrate:dev -- --name <nombre>` | Crea una migración nueva a partir de los cambios en `schema.prisma` y la aplica. |
+| `npm run db:reset` | Borra todo, vuelve a aplicar las migraciones y recarga el seed. |
+| `npm run db:seed` | Carga los datos de prueba. |
+
+Para borrar también el volumen y empezar de cero: `docker compose down -v`.
+
+Si el puerto 5432 ya está ocupado (por ejemplo, por otro PostgreSQL instalado), arranca con otro puerto (`LOCAL_DB_PORT=5433 npm run db:up`) y usa ese puerto en `DATABASE_URL`.
+
+### Protección de la base de producción
+
+`db:reset`, `db:migrate:dev` y `db:seed` comprueban antes de ejecutarse que `DATABASE_URL` apunte a una base local (`localhost`, `127.0.0.1` o `::1`). Si apunta a Aiven u otro servidor, se detienen con un error, para no borrar ni llenar de datos ficticios la base de producción. La comprobación está en [`scripts/localDbGuard.js`](scripts/localDbGuard.js).
+
+Para una excepción consciente (por ejemplo, crear la cuenta dev inicial en producción), se puede ejecutar ese comando con `ALLOW_REMOTE_DB=true`. Ten en cuenta que el seed también crea pacientes ficticios.
+
+`db:migrate` (`prisma migrate deploy`) no tiene esta protección, porque es lo que aplica las migraciones en Render. En producción las migraciones se aplican solas al desplegar con `start:render`; no las ejecutes desde tu equipo contra Aiven.
 
 ## Despliegue en Render
 
@@ -82,7 +111,9 @@ Más detalles del despliegue:
 | `WEBAPP_URL` | Origen(es) del front-end permitidos por CORS, separados por comas. Fuera de producción también se permite `http://localhost:5173`. |
 | `TRUST_PROXY` | Saltos de proxy de confianza. Por defecto `1` en producción y `0` en desarrollo. |
 | `DATABASE_URL` | Cadena de conexión de PostgreSQL. |
-| `DATABASE_CA_CERT` | Certificado CA de la base de datos: ruta del archivo o contenido del PEM. Obligatorio en producción. |
+| `DATABASE_CA_CERT` | Certificado CA de la base de datos: ruta del archivo o contenido del PEM. Obligatorio en producción; vacío con la base local de Docker. |
+| `ALLOW_REMOTE_DB` | `true` permite `db:reset`, `db:migrate:dev` y `db:seed` contra una base que no es local. Úsala solo para un comando concreto. |
+| `LOCAL_DB_PORT` | Puerto local de la base de Docker (por defecto `5432`). |
 | `DATABASE_POOL_MAX` | Conexiones simultáneas a la base (por defecto `5`). |
 | `PRISMA_LOG_QUERIES` | `true` muestra las consultas de Prisma en desarrollo. En producción nunca se muestran. |
 | `JWT_PRIVATE_KEY` / `JWT_PUBLIC_KEY` | Contenido de las claves PEM. Tienen prioridad sobre las rutas. |
@@ -96,7 +127,7 @@ Más detalles del despliegue:
 
 ## Datos iniciales
 
-`npm run db:seed` ejecuta [`prisma/seed.js`](prisma/seed.js) y carga:
+`npm run db:seed` ejecuta [`prisma/seed.js`](prisma/seed.js) contra la base local (ver [Protección de la base de producción](#protección-de-la-base-de-producción)) y carga:
 
 - **Una cuenta dev**, activa y protegida, con los datos de `SEED_DEV_*`. La contraseña debe cumplir la [política de contraseñas](#contraseñas). Si ya existe una cuenta con ese correo, no se modifica (su contraseña no cambia).
 - **3 pacientes ficticios**, cada uno con **3 controles clínicos y 3 registros de medidas**, uno por semana desde su fecha de inicio.

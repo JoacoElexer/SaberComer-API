@@ -1,0 +1,32 @@
+# PostgreSQL local para desarrollo. Misma versión mayor que Aiven (18).
+#
+#   npm run db:up      arranca la base en segundo plano
+#   npm run db:down    la detiene (los datos se conservan en el volumen)
+#
+# Conexión desde la API local (.env):
+#   DATABASE_URL=postgresql://postgres:postgres@localhost:5432/sabercomer
+#
+# Credenciales solo para uso local: el puerto se publica únicamente en
+# 127.0.0.1, así que la base no es accesible desde otros equipos de la red.
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: sabercomer-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sabercomer
+      TZ: UTC
+    ports:
+      - "127.0.0.1:${LOCAL_DB_PORT:-5432}:5432"
+    volumes:
+      - sabercomer-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sabercomer"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  sabercomer-db-data:

@@ -9,7 +9,12 @@
     "start:render": "prisma migrate deploy && node server.js",
     "api": "nodemon server.js",
     "postinstall": "prisma generate",
+    "db:up": "docker compose up -d --wait",
+    "db:down": "docker compose down",
+    "db:logs": "docker compose logs -f db",
     "db:migrate": "prisma migrate deploy",
+    "db:migrate:dev": "node scripts/localDbGuard.js \"La migración de desarrollo\" && prisma migrate dev",
+    "db:reset": "node scripts/localDbGuard.js \"El reinicio de la base\" && prisma migrate reset --force",
     "db:seed": "prisma db seed",
     "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:watch": "node --experimental-vm-modules node_modules/jest/bin/jest.js --watch"

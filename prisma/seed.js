@@ -1,7 +1,17 @@
 // Uso: npm run db:seed  (o npx prisma db seed)
+// Solo contra una base local: el seed crea pacientes ficticios. Ver scripts/localDbGuard.js.
 import 'dotenv/config';
-import prisma from '../DB/prismaClient.js';
-import { seed } from './seedData.js';
+import { assertLocalDatabase } from '../scripts/localDbGuard.js';
+
+try {
+    assertLocalDatabase('El seed');
+} catch (error) {
+    console.error(error.message);
+    process.exit(1);
+}
+
+const { default: prisma } = await import('../DB/prismaClient.js');
+const { seed } = await import('./seedData.js');
 
 try {
     const total = await seed(prisma, {
